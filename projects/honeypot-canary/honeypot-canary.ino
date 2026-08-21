@@ -56,19 +56,6 @@
 #define ALERT_WEBHOOK_URL ""
 #endif
 
-#if ALERT_JSON
-#include <HTTPClient.h>
-static void postAlert(const char *json) {
-  if (sizeof(ALERT_WEBHOOK_URL) <= 1) return;     // no URL configured
-  if (WiFi.status() != WL_CONNECTED) return;
-  HTTPClient http;
-  http.begin(ALERT_WEBHOOK_URL);
-  http.addHeader("Content-Type", "application/json");
-  http.POST(String(json));
-  http.end();
-}
-#endif
-
 struct FakeService {
   uint16_t    port;
   const char *name;
@@ -93,6 +80,21 @@ static const char *HTTP_RESPONSE =
   "<html><body><h1>401 Unauthorized</h1></body></html>";
 
 static uint32_t g_hitCount = 0;
+
+// Defined here (after FakeService) so the Arduino .ino prototype generator doesn't hoist
+// FakeService-referencing prototypes above the struct definition on core 2.x.
+#if ALERT_JSON
+#include <HTTPClient.h>
+static void postAlert(const char *json) {
+  if (sizeof(ALERT_WEBHOOK_URL) <= 1) return;     // no URL configured
+  if (WiFi.status() != WL_CONNECTED) return;
+  HTTPClient http;
+  http.begin(ALERT_WEBHOOK_URL);
+  http.addHeader("Content-Type", "application/json");
+  http.POST(String(json));
+  http.end();
+}
+#endif
 
 static void logHit(const char *svc, WiFiClient &c) {
   g_hitCount++;

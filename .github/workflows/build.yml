@@ -79,6 +79,7 @@ jobs:
           tmp="$RUNNER_TEMP/recon-portscan/recon-portscan"; mkdir -p "$tmp"
           sed -E 's/(#define[[:space:]]+SCAN_MODE[[:space:]]+)MODE_PROBE/\1MODE_PORTSCAN/' \
             projects/recon-scanner/recon-scanner.ino > "$tmp/recon-portscan.ino"
+          cp projects/recon-scanner/hardening.h "$tmp/"   # sketch #includes it
           compile "recon-scanner [portscan]" "$tmp"
 
           exit $rc
