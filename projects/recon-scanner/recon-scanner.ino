@@ -95,7 +95,39 @@ void loop() {
 
 #else
 // --------------------------------------------------------------- PORTSCAN MODE
-#include "config.h"
+#include <esp_wifi.h>
+#include <esp_random.h>
+
+// Real settings go in config.h (gitignored); a local config.h is picked up automatically.
+// If absent, the placeholder defaults below let it compile (edit config.h to actually run).
+#if defined(__has_include)
+#  if __has_include("config.h")
+#    include "config.h"
+#  endif
+#endif
+#ifndef WIFI_SSID
+#  warning "config.h with WIFI_SSID not found - using placeholders. Copy config.example.h to config.h."
+#  define WIFI_SSID     "your-authorized-ssid"
+#  define WIFI_PASSWORD "your-wifi-password"
+#endif
+#ifndef TARGET_HOST
+#  define TARGET_HOST "10.0.0.10"
+#endif
+#ifndef SCAN_CIDR24
+#  define SCAN_CIDR24 0
+#endif
+#ifndef TARGET_PORTS
+#  define TARGET_PORTS { 21, 22, 23, 25, 53, 80, 110, 139, 143, 443, 445, 3389, 8080, 8443 }
+#endif
+#ifndef CONNECT_TIMEOUT_MS
+#  define CONNECT_TIMEOUT_MS 350
+#endif
+
+// OPSEC (optional): associate with a random locally-administered MAC (hygiene, not
+// evasion - the scan itself is still fully visible). Keep within engagement rules.
+#ifndef RANDOMIZE_MAC
+#define RANDOMIZE_MAC 0
+#endif
 
 static const uint16_t kPorts[] = TARGET_PORTS;
 static const int kNumPorts = sizeof(kPorts) / sizeof(kPorts[0]);
@@ -121,6 +153,16 @@ void setup() {
   delay(300);
   Serial.println("\n[recon-scanner] PORTSCAN mode — TCP-connect scan (authorized targets only)");
   WiFi.mode(WIFI_STA);
+#if RANDOMIZE_MAC
+  {
+    uint8_t mac[6];
+    for (int i = 0; i < 6; i++) mac[i] = (uint8_t)(esp_random() & 0xFF);
+    mac[0] = (mac[0] & 0xFE) | 0x02;   // locally-administered, unicast
+    esp_wifi_set_mac(WIFI_IF_STA, mac);
+    Serial.printf("[recon-scanner] using random MAC %02X:%02X:%02X:%02X:%02X:%02X\n",
+                  mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  }
+#endif
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.printf("[recon-scanner] joining \"%s\"…\n", WIFI_SSID);
   uint32_t t0 = millis();

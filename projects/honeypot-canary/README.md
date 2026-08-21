@@ -18,6 +18,14 @@ pio device monitor -b 115200
 ```
 Arduino IDE: create `config.h` in this folder from `config.example.h` first, then Upload.
 
+> The sketch **compiles without `config.h`** (it falls back to placeholder credentials and
+> prints a `#warning`), so CI and a first build succeed out of the box — but it won't
+> actually connect until you create `config.h` with a real authorized network.
+>
+> **OPSEC:** set `#define RANDOMIZE_MAC 1` (top of the `.ino`) to associate with a random
+> locally-administered MAC instead of the factory Espressif one. Hygiene, not evasion — the
+> honeypot's behavior is unchanged. See the top-level README's *Stealth & OPSEC* section.
+
 ## Example output
 ```
 [honeypot-canary] online as 10.0.0.42

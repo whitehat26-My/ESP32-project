@@ -1,0 +1,53 @@
+name: build
+
+# Compiles every project against two arduino-esp32 core versions so a future core
+# update that breaks a sketch is caught early. Runs on GitHub's runners, which have
+# unrestricted network for the toolchain download.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ["2.0.17", "3.3.11"]   # min-supported 2.x and a current 3.x
+    name: core ${{ matrix.core }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh -s
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+
+      - name: Install ESP32 core ${{ matrix.core }}
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls \
+            https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@${{ matrix.core }}
+
+      - name: Compile all projects
+        run: |
+          set -e
+          # config.h is gitignored; the sketches fall back to placeholder defaults so
+          # they compile without secrets (see honeypot-canary / recon-scanner).
+          for d in projects/*/; do
+            echo "::group::compile $(basename "$d") (core ${{ matrix.core }})"
+            arduino-cli compile --fqbn esp32:esp32:esp32 --warnings default "$d"
+            echo "::endgroup::"
+          done
+
+      - name: Compile recon-scanner in PORTSCAN mode
+        run: |
+          set -e
+          tmp="$RUNNER_TEMP/recon-portscan/recon-portscan"
+          mkdir -p "$tmp"
+          sed -E 's/(#define[[:space:]]+SCAN_MODE[[:space:]]+)MODE_PROBE/\1MODE_PORTSCAN/' \
+            projects/recon-scanner/recon-scanner.ino > "$tmp/recon-portscan.ino"
+          arduino-cli compile --fqbn esp32:esp32:esp32 "$tmp"

@@ -24,15 +24,14 @@ CSV,4c:11:22:33:44:55,-63,,0x004C,4C0010...
 ```
 Proximity rule of thumb: RSSI closer to 0 = closer device (≈ -40 near, -90 far).
 
-## Core-version note (important)
-This sketch targets the **arduino-esp32 2.0.x** BLE API (`BLEAdvertisedDeviceCallbacks`,
-`setAdvertisedDeviceCallbacks`). The pinned `platform = espressif32@6.5.0` provides it.
-
-- **Arduino IDE:** in Boards Manager, install **esp32 v2.0.17** (Tools → Board →
-  Boards Manager → esp32 → pick 2.0.17) so the BLE API matches.
-- **Core 3.x** renamed these to `BLEScanCallbacks` / `setScanCallbacks` and changed
-  string return types. To port, swap the callback base class and adjust
-  `getName()/getManufacturerData()` handling (they return `String` in 3.x).
+## Core-version note
+Compile-verified on **arduino-esp32 2.0.17 and 3.3.11**. The bundled BLE library keeps
+the same callback shape across both cores (`BLEAdvertisedDeviceCallbacks` +
+`onResult`-by-value + `setAdvertisedDeviceCallbacks`); the only difference is that
+`getName()` / `getManufacturerData()` return `std::string` on 2.x and Arduino `String`
+on 3.x. The sketch absorbs that with `auto` locals and a templated `hexOf()`, so a single
+code path builds on both — no version `#ifdef`s needed. Any core in the Arduino IDE
+Boards Manager (2.x or 3.x) should work.
 
 ## Notes
 - `SCAN_SECONDS` controls each pass length; results are cleared between passes to keep

@@ -13,7 +13,36 @@
  */
 
 #include <WiFi.h>
-#include "config.h"
+#include <esp_wifi.h>
+#include <esp_random.h>
+
+// Real secrets go in config.h (gitignored). A local config.h (same folder) is picked up
+// automatically. If you haven't created it yet, the placeholder defaults below let the
+// sketch still compile — it just won't connect until you copy config.example.h to
+// config.h and fill it in. (The #ifndef guards make this robust even though "config.h"
+// is a common header name elsewhere in the SDK.)
+#if defined(__has_include)
+#  if __has_include("config.h")
+#    include "config.h"
+#  endif
+#endif
+#ifndef WIFI_SSID
+#  warning "config.h with WIFI_SSID not found - using placeholders. Copy config.example.h to config.h."
+#  define WIFI_SSID     "your-authorized-ssid"
+#  define WIFI_PASSWORD "your-wifi-password"
+#endif
+#ifndef HONEYPOT_HOSTNAME
+#  define HONEYPOT_HOSTNAME "printsrv-01"
+#endif
+
+// ---- OPSEC (optional) ----
+// 1 = associate using a random *locally-administered* MAC instead of the factory
+// Espressif MAC, so the assessment device isn't trivially fingerprinted/inventoried by
+// its OUI. This is hygiene, not evasion: the honeypot's activity is unchanged and still
+// visible. Keep within your engagement's rules.
+#ifndef RANDOMIZE_MAC
+#define RANDOMIZE_MAC 0
+#endif
 
 struct FakeService {
   uint16_t    port;
@@ -94,6 +123,16 @@ void setup() {
   Serial.println("\n[honeypot-canary] low-interaction tripwire");
 
   WiFi.mode(WIFI_STA);
+#if RANDOMIZE_MAC
+  {
+    uint8_t mac[6];
+    for (int i = 0; i < 6; i++) mac[i] = (uint8_t)(esp_random() & 0xFF);
+    mac[0] = (mac[0] & 0xFE) | 0x02;   // locally-administered (bit1=1), unicast (bit0=0)
+    esp_wifi_set_mac(WIFI_IF_STA, mac);
+    Serial.printf("[honeypot-canary] using random MAC %02X:%02X:%02X:%02X:%02X:%02X\n",
+                  mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  }
+#endif
 #ifdef HONEYPOT_HOSTNAME
   WiFi.setHostname(HONEYPOT_HOSTNAME);   // set after mode(), before begin()
 #endif

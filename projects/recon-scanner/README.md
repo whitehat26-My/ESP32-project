@@ -38,6 +38,10 @@ $EDITOR config.h                    # WIFI creds + TARGET_HOST + ports + SCAN_CI
 pio run -t upload
 pio device monitor -b 115200
 ```
+> Compiles **without `config.h`** (placeholder defaults + a `#warning`) so builds/CI pass
+> out of the box; create `config.h` to actually run. Set `#define RANDOMIZE_MAC 1` for a
+> random locally-administered MAC (OPSEC hygiene — see the top-level README).
+
 Output:
 ```
 [recon-scanner] scanning host 10.0.0.10 …

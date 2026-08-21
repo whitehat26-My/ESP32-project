@@ -24,6 +24,13 @@ static const uint8_t  MAX_CHANNEL       = 13;
 static const uint8_t  MAX_SSIDS         = 48;
 static const int      LED_PIN           = 2;
 
+// STEALTH_MODE: this detector is already RX-only and transmits nothing, so it has no
+// network/RF footprint to hide. Set to 1 to also keep the on-board LED dark for physical
+// discretion (serial alerts still fire). 0 = LED alerts on.
+#ifndef STEALTH_MODE
+#define STEALTH_MODE 0
+#endif
+
 // ---------------- State ----------------
 struct SsidRecord {
   char     ssid[33];
@@ -52,10 +59,14 @@ static bool macEq(const uint8_t *a, const uint8_t *b) {
   return true;
 }
 static void blink(int times) {
+#if STEALTH_MODE
+  (void)times;   // LED suppressed for discretion
+#else
   for (int i = 0; i < times; i++) {
     digitalWrite(LED_PIN, HIGH); delay(40);
     digitalWrite(LED_PIN, LOW);  delay(40);
   }
+#endif
 }
 
 // Pull the SSID out of a beacon/probe-resp tagged-parameter list.
@@ -133,8 +144,10 @@ static void snifferCb(void *buf, wifi_promiscuous_pkt_type_t type) {
 void setup() {
   Serial.begin(115200);
   delay(300);
+#if !STEALTH_MODE
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
+#endif
   Serial.println("\n[rogue-ap-deauth-detector] passive detector — RX only, never transmits");
   memset(g_ssids, 0, sizeof(g_ssids));
 
