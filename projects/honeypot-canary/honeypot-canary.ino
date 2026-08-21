@@ -15,6 +15,7 @@
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <esp_random.h>
+#include "hardening.h"   // optional device self-defense (off unless -DFIELD_HARDENING=1)
 
 // Real secrets go in config.h (gitignored). A local config.h (same folder) is picked up
 // automatically. If you haven't created it yet, the placeholder defaults below let the
@@ -42,6 +43,30 @@
 // visible. Keep within your engagement's rules.
 #ifndef RANDOMIZE_MAC
 #define RANDOMIZE_MAC 0
+#endif
+
+// Blue-team alerting (see docs/blue-team-deployment.md):
+//  ALERT_JSON: also print a machine-readable JSON tripwire line (prefix "ALERT ").
+//  ALERT_WEBHOOK_URL: with ALERT_JSON on, POST each alert to this URL (this sensor is
+//    already on the network). Requires ALERT_JSON=1; leave "" to disable the POST.
+#ifndef ALERT_JSON
+#define ALERT_JSON 0
+#endif
+#ifndef ALERT_WEBHOOK_URL
+#define ALERT_WEBHOOK_URL ""
+#endif
+
+#if ALERT_JSON
+#include <HTTPClient.h>
+static void postAlert(const char *json) {
+  if (sizeof(ALERT_WEBHOOK_URL) <= 1) return;     // no URL configured
+  if (WiFi.status() != WL_CONNECTED) return;
+  HTTPClient http;
+  http.begin(ALERT_WEBHOOK_URL);
+  http.addHeader("Content-Type", "application/json");
+  http.POST(String(json));
+  http.end();
+}
 #endif
 
 struct FakeService {
@@ -75,6 +100,18 @@ static void logHit(const char *svc, WiFiClient &c) {
   Serial.printf("    #%lu  service=%s  from=%s:%u  uptime=%lus\n",
                 g_hitCount, svc, c.remoteIP().toString().c_str(),
                 c.remotePort(), millis() / 1000);
+#if ALERT_JSON
+  // Fields are all sensor-controlled (fixed service name, numeric IP/port) — no
+  // attacker-supplied text goes into the JSON, so no escaping is needed here.
+  char json[192];
+  snprintf(json, sizeof(json),
+           "{\"sensor\":\"honeypot\",\"type\":\"tcp_touch\",\"service\":\"%s\","
+           "\"src_ip\":\"%s\",\"src_port\":%u,\"hit\":%lu,\"uptime_s\":%lu}",
+           svc, c.remoteIP().toString().c_str(), (unsigned)c.remotePort(),
+           (unsigned long)g_hitCount, (unsigned long)(millis() / 1000));
+  Serial.print("ALERT "); Serial.println(json);
+  postAlert(json);
+#endif
 }
 
 static void handleClient(FakeService &s) {
@@ -85,10 +122,15 @@ static void handleClient(FakeService &s) {
 
   if (strcmp(s.name, "http") == 0) {
     // Read (and log) the request line, then return a 401 and close.
+    // F2 hardening: the deadline is re-checked INSIDE the inner loop and each pass consumes
+    // at most `budget` bytes, so a flooding/slow-loris client can't hold this single-threaded
+    // service loop past the deadline and starve the other fake ports.
+    const uint32_t DEADLINE = 1500;
     uint32_t start = millis();
     String reqLine;
-    while (client.connected() && millis() - start < 1500) {
-      while (client.available()) {
+    while (client.connected() && millis() - start < DEADLINE) {
+      int budget = 512;
+      while (client.available() && budget-- > 0 && millis() - start < DEADLINE) {
         char ch = client.read();
         if (ch == '\n') { start = 0; break; }
         if (ch != '\r' && reqLine.length() < 200) reqLine += ch;
@@ -103,11 +145,14 @@ static void handleClient(FakeService &s) {
   }
 
   // SSH/Telnet: send banner, capture a little input, then drop.
+  // F2 hardening: same bounded inner loop (deadline re-checked + per-pass byte budget).
   if (s.banner) client.print(s.banner);
+  const uint32_t DEADLINE = 4000;
   uint32_t start = millis();
   String buf;
-  while (client.connected() && millis() - start < 4000) {
-    while (client.available()) {
+  while (client.connected() && millis() - start < DEADLINE) {
+    int budget = 512;
+    while (client.available() && budget-- > 0 && millis() - start < DEADLINE) {
       char ch = client.read();
       if (ch >= 32 && ch < 127 && buf.length() < 120) buf += ch;
     }
@@ -156,9 +201,11 @@ void setup() {
     Serial.printf("    listening: %-6s tcp/%u\n", g_services[i].name, g_services[i].port);
   }
   Serial.println("[honeypot-canary] armed — any connection is an alert.");
+  hardeningSetup();
 }
 
 void loop() {
+  hardeningLoop();
   for (int i = 0; i < NUM_SERVICES; i++) handleClient(g_services[i]);
   delay(5);
 }

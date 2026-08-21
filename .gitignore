@@ -22,6 +22,9 @@ captures/
 *.hc22000
 *.22000
 *.16800
+# Serial capture logs (may contain observed SSIDs/BSSIDs/clients — never commit)
+*.log
+capture*.log
 
 # --- Editor / OS noise ---
 .vscode/

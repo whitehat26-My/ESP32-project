@@ -20,6 +20,7 @@
 // ====================================
 
 #include <WiFi.h>
+#include "hardening.h"   // optional device self-defense (off unless -DFIELD_HARDENING=1)
 
 #if SCAN_MODE == MODE_PROBE
 // ------------------------------------------------------------------ PROBE MODE
@@ -32,7 +33,7 @@ static uint32_t g_lastHop = 0;
 static uint32_t g_probes = 0;
 
 static void macToStr(const uint8_t *m, char *o) {
-  sprintf(o, "%02X:%02X:%02X:%02X:%02X:%02X", m[0],m[1],m[2],m[3],m[4],m[5]);
+  snprintf(o, 18, "%02X:%02X:%02X:%02X:%02X:%02X", m[0],m[1],m[2],m[3],m[4],m[5]);
 }
 
 // Pull the requested SSID from a probe-request's tagged params (tag 0).
@@ -82,9 +83,11 @@ void setup() {
   esp_wifi_set_promiscuous(true);
   esp_wifi_set_promiscuous_rx_cb(&snifferCb);
   esp_wifi_set_channel(g_channel, WIFI_SECOND_CHAN_NONE);
+  hardeningSetup();
 }
 
 void loop() {
+  hardeningLoop();
   uint32_t now = millis();
   if (now - g_lastHop >= HOP_INTERVAL_MS) {
     g_lastHop = now;
@@ -191,8 +194,9 @@ void setup() {
   scanHost(target);
 #endif
   Serial.println("[recon-scanner] scan complete.");
+  hardeningSetup();
 }
 
-void loop() { delay(1000); }
+void loop() { hardeningLoop(); delay(1000); }
 
 #endif

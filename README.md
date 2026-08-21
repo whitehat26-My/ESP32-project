@@ -1,5 +1,8 @@
 # ESP32 Security-Assessment Toolkit
 
+[![build](https://github.com/whitehat26-My/ESP32-project/actions/workflows/build.yml/badge.svg)](https://github.com/whitehat26-My/ESP32-project/actions/workflows/build.yml)
+[![security](https://github.com/whitehat26-My/ESP32-project/actions/workflows/security.yml/badge.svg)](https://github.com/whitehat26-My/ESP32-project/actions/workflows/security.yml)
+
 A collection of small, self-contained ESP32 firmware projects for **authorized**
 wireless security assessment, network recon, and defensive monitoring. Built for the
 **classic ESP32** (WROOM-class) — every project here runs on the **on-board Wi-Fi/BLE
@@ -129,6 +132,31 @@ What "stealth" can and can't mean here, honestly:
   and authorized engagements are typically coordinated with the blue team rather than
   hidden from it. If your rules of engagement call for covert testing, that's a scoping
   conversation with the client, not a firmware feature.
+
+## Security & hardening
+
+This repo has been security-audited and hardened. Two axes:
+
+**The toolkit's own security** — the parsers that ingest hostile radio/network input are
+bounds-checked (no OOB/overflow/RCE), DoS-resilient (BLE map capped, honeypot reads
+bounded), secrets stay out of git, and every push runs **static analysis (cppcheck)** and
+**secret scanning (gitleaks)** plus a **least-privilege, SHA-pinned** build
+([`.github/workflows/security.yml`](.github/workflows/security.yml)).
+
+**Protecting the ESP32 device itself** — so a found/seized device can't be read, reflashed,
+crashed, or exploited:
+
+- **Code-side (safe, reversible):** build with `-DFIELD_HARDENING=1` for a task **watchdog**
+  (a flood/hang reboots instead of wedging) and an optional **anti-tamper NVS wipe**
+  (`-DTAMPER_GPIO=n`). See [`hardening.h`](projects/wifi-monitor/hardening.h).
+- **Hardware lockdown (permanent, eFuse):** **Flash Encryption**, **Secure Boot v2**, and
+  **JTAG/UART disable** — step-by-step with brick warnings in
+  [`docs/device-hardening.md`](docs/device-hardening.md).
+
+Docs: [`SECURITY.md`](SECURITY.md) (disclosure) · [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md)
+· [`docs/device-hardening.md`](docs/device-hardening.md) ·
+[`docs/blue-team-deployment.md`](docs/blue-team-deployment.md) (run the detector + honeypot
+as SIEM sensors). None of this removes any offensive capability — it's all additive defense.
 
 ## Repo layout
 

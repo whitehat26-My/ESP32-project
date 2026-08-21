@@ -13,6 +13,7 @@
 
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include "hardening.h"   // optional device self-defense (off unless -DFIELD_HARDENING=1)
 
 // ---------------- Tunables ----------------
 static const uint32_t HOP_INTERVAL_MS = 300;   // dwell time per channel
@@ -49,7 +50,7 @@ static uint32_t g_frameCount = 0;
 
 // ---------------- Helpers ----------------
 static void macToStr(const uint8_t *m, char *out) {
-  sprintf(out, "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
+  snprintf(out, 18, "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
 }
 
 static bool macEq(const uint8_t *a, const uint8_t *b) {
@@ -177,9 +178,11 @@ void setup() {
   esp_wifi_set_promiscuous_rx_cb(&snifferCb);
   esp_wifi_set_channel(g_channel, WIFI_SECOND_CHAN_NONE);
   Serial.println("[wifi-monitor] sniffing… channel-hopping 1..13");
+  hardeningSetup();
 }
 
 void loop() {
+  hardeningLoop();
   uint32_t now = millis();
   if (now - g_lastHop >= HOP_INTERVAL_MS) {
     g_lastHop = now;

@@ -19,6 +19,7 @@
 
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include "hardening.h"   // optional device self-defense (off unless -DFIELD_HARDENING=1)
 
 // ---------------- Config ----------------
 // 0 = channel-hop 1..13 (find handshakes anywhere, may miss frames).
@@ -35,7 +36,7 @@ static uint32_t g_pmkidSeen = 0;
 
 // ---------------- Helpers ----------------
 static void macToStr(const uint8_t *m, char *out) {
-  sprintf(out, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
+  snprintf(out, 18, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
 }
 static void printHex(const uint8_t *d, int n) {
   for (int i = 0; i < n; i++) Serial.printf("%02x", d[i]);
@@ -187,9 +188,11 @@ void setup() {
     esp_wifi_set_channel(g_channel, WIFI_SECOND_CHAN_NONE);
     Serial.println("  channel-hopping 1..13 (set CAPTURE_CHANNEL to lock)");
   }
+  hardeningSetup();
 }
 
 void loop() {
+  hardeningLoop();
   if (CAPTURE_CHANNEL == 0) {
     uint32_t now = millis();
     if (now - g_lastHop >= HOP_INTERVAL_MS) {

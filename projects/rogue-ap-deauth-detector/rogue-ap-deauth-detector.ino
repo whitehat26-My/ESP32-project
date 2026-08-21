@@ -15,6 +15,7 @@
 
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include "hardening.h"   // optional device self-defense (off unless -DFIELD_HARDENING=1)
 
 // ---------------- Tunables ----------------
 static const uint32_t HOP_INTERVAL_MS   = 250;
@@ -29,6 +30,12 @@ static const int      LED_PIN           = 2;
 // discretion (serial alerts still fire). 0 = LED alerts on.
 #ifndef STEALTH_MODE
 #define STEALTH_MODE 0
+#endif
+
+// ALERT_JSON: also emit one machine-readable JSON line per alert (prefix "ALERT ") so a
+// host/Pi can forward it to a SIEM/syslog. See docs/blue-team-deployment.md. 0 = off.
+#ifndef ALERT_JSON
+#define ALERT_JSON 0
 #endif
 
 // ---------------- State ----------------
@@ -52,7 +59,7 @@ static volatile bool g_twinBlink = false;   // set in RX callback, serviced in l
 
 // ---------------- Helpers ----------------
 static void macToStr(const uint8_t *m, char *out) {
-  sprintf(out, "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
+  snprintf(out, 18, "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
 }
 static bool macEq(const uint8_t *a, const uint8_t *b) {
   for (int i = 0; i < 6; i++) if (a[i] != b[i]) return false;
@@ -87,6 +94,19 @@ static bool extractSsid(const uint8_t *payload, int len, char *out) {
   return false;
 }
 
+#if ALERT_JSON
+// Print a JSON string body (no surrounding quotes), escaping quotes/backslashes/control
+// chars so an attacker-chosen SSID can't break the JSON or inject into the log stream.
+static void jsonEscaped(const char *s) {
+  for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+    unsigned char c = *p;
+    if (c == '"' || c == '\\') { Serial.print('\\'); Serial.print((char)c); }
+    else if (c < 0x20)         Serial.printf("\\u%04x", c);
+    else                       Serial.print((char)c);
+  }
+}
+#endif
+
 static void checkEvilTwin(const char *ssid, const uint8_t *bssid) {
   SsidRecord *rec = nullptr;
   int freeSlot = -1;
@@ -99,7 +119,8 @@ static void checkEvilTwin(const char *ssid, const uint8_t *bssid) {
     rec = &g_ssids[freeSlot];
     memset(rec, 0, sizeof(*rec));
     rec->used = true;
-    strncpy(rec->ssid, ssid, 32);
+    strncpy(rec->ssid, ssid, sizeof(rec->ssid) - 1);
+    rec->ssid[sizeof(rec->ssid) - 1] = '\0';  // F3: don't rely on the memset for termination
   }
   for (int i = 0; i < rec->bssidCount; i++)
     if (macEq(rec->bssids[i], bssid)) return; // already known BSSID
@@ -114,6 +135,12 @@ static void checkEvilTwin(const char *ssid, const uint8_t *bssid) {
       Serial.printf("      - %s\n", mac);
     }
     g_twinBlink = true;   // do the LED blink in loop(), never delay() in the RX callback
+#if ALERT_JSON
+    Serial.print("ALERT {\"sensor\":\"rogue-ap\",\"type\":\"evil_twin\",\"ssid\":\"");
+    jsonEscaped(ssid);
+    Serial.printf("\",\"bssids\":%u,\"uptime_s\":%lu}\n",
+                  rec->bssidCount, (unsigned long)(millis() / 1000));
+#endif
   }
 }
 
@@ -158,9 +185,11 @@ void setup() {
   esp_wifi_set_channel(g_channel, WIFI_SECOND_CHAN_NONE);
   g_windowStart = millis();
   Serial.println("[rogue-ap-deauth-detector] watching for evil-twins + deauth floods…");
+  hardeningSetup();
 }
 
 void loop() {
+  hardeningLoop();
   uint32_t now = millis();
 
   if (g_twinBlink) { g_twinBlink = false; blink(6); }
@@ -179,6 +208,13 @@ void loop() {
                     g_deauthCount, g_disassocCount, (unsigned long)WINDOW_MS,
                     g_channel, mac);
       blink(10);
+#if ALERT_JSON
+      Serial.printf("ALERT {\"sensor\":\"rogue-ap\",\"type\":\"deauth_flood\",\"deauth\":%lu,"
+                    "\"disassoc\":%lu,\"window_ms\":%lu,\"channel\":%u,\"src\":\"%s\","
+                    "\"uptime_s\":%lu}\n",
+                    g_deauthCount, g_disassocCount, (unsigned long)WINDOW_MS, g_channel, mac,
+                    (unsigned long)(now / 1000));
+#endif
     } else if (g_deauthCount + g_disassocCount > 0) {
       Serial.printf("[info] deauth=%lu disassoc=%lu this window (total deauth=%lu)\n",
                     g_deauthCount, g_disassocCount, g_totalDeauth);
