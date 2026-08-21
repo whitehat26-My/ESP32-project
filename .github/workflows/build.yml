@@ -34,20 +34,32 @@ jobs:
 
       - name: Compile all projects
         run: |
-          set -e
           # config.h is gitignored; the sketches fall back to placeholder defaults so
           # they compile without secrets (see honeypot-canary / recon-scanner).
+          # Compile every project (don't stop at the first failure) and report a summary.
+          rc=0
           for d in projects/*/; do
-            echo "::group::compile $(basename "$d") (core ${{ matrix.core }})"
-            arduino-cli compile --fqbn esp32:esp32:esp32 --warnings default "$d"
+            name=$(basename "$d")
+            echo "::group::compile $name (core ${{ matrix.core }})"
+            if arduino-cli compile --fqbn esp32:esp32:esp32 --warnings default "$d"; then
+              echo "PASS $name"
+            else
+              echo "::error::compile failed: $name (core ${{ matrix.core }})"; rc=1
+            fi
             echo "::endgroup::"
           done
 
-      - name: Compile recon-scanner in PORTSCAN mode
-        run: |
-          set -e
+          # Also compile recon-scanner in its non-default PORTSCAN mode.
+          echo "::group::compile recon-scanner[PORTSCAN] (core ${{ matrix.core }})"
           tmp="$RUNNER_TEMP/recon-portscan/recon-portscan"
           mkdir -p "$tmp"
           sed -E 's/(#define[[:space:]]+SCAN_MODE[[:space:]]+)MODE_PROBE/\1MODE_PORTSCAN/' \
             projects/recon-scanner/recon-scanner.ino > "$tmp/recon-portscan.ino"
-          arduino-cli compile --fqbn esp32:esp32:esp32 "$tmp"
+          if arduino-cli compile --fqbn esp32:esp32:esp32 "$tmp"; then
+            echo "PASS recon-scanner[PORTSCAN]"
+          else
+            echo "::error::compile failed: recon-scanner[PORTSCAN] (core ${{ matrix.core }})"; rc=1
+          fi
+          echo "::endgroup::"
+
+          exit $rc

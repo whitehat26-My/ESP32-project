@@ -40,17 +40,15 @@ static const char *companyName(uint16_t id) {
   }
 }
 
-// Works for std::string (core 2.x) and Arduino String (core 3.x): both expose
-// length() and operator[], so manufacturer data (which may contain NUL bytes) is safe.
-template <typename S>
-static String hexOf(const S &s) {
+// Hex-encode raw bytes. Manufacturer data may contain NUL bytes, so pass an explicit
+// length rather than relying on NUL termination. Deliberately NOT a function template:
+// the Arduino .ino preprocessor auto-generates prototypes and mishandles templates
+// (emitting a broken prototype -> "'S' does not name a type"). std::string (core 2.x)
+// and Arduino String (core 3.x) both expose c_str()+length(), so one plain function works.
+static String hexBytes(const uint8_t *d, size_t n) {
   static const char *H = "0123456789ABCDEF";
   String out;
-  for (size_t i = 0; i < s.length(); i++) {
-    unsigned char c = (unsigned char)s[i];
-    out += H[c >> 4];
-    out += H[c & 0xF];
-  }
+  for (size_t i = 0; i < n; i++) { out += H[d[i] >> 4]; out += H[d[i] & 0xF]; }
   return out;
 }
 
@@ -79,7 +77,8 @@ static void handleAdvDevice(BLEAdvertisedDevice &dev) {
 
   // CSV,<addr>,<rssi>,<name>,<companyId>,<mfgHex>
   Serial.printf("CSV,%s,%d,%s,0x%04X,%s\n",
-                addr.c_str(), rssi, name.c_str(), companyId, hexOf(mfg).c_str());
+                addr.c_str(), rssi, name.c_str(), companyId,
+                hexBytes((const uint8_t *)mfg.c_str(), mfg.length()).c_str());
 }
 
 // The bundled BLE library keeps this callback shape across arduino-esp32 2.x and 3.x
