@@ -1,0 +1,32 @@
+# --- Secrets / local config (never commit real credentials) ---
+config.h
+**/config.h
+*.local
+
+# --- PlatformIO ---
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# --- Arduino IDE / build output ---
+build/
+*.bin
+*.elf
+*.map
+*.hex
+
+# --- Captured assessment data (keep evidence out of the repo) ---
+captures/
+*.pcap
+*.hccapx
+*.hc22000
+*.22000
+*.16800
+# Serial capture logs (may contain observed SSIDs/BSSIDs/clients — never commit)
+*.log
+capture*.log
+
+# --- Editor / OS noise ---
+.vscode/
+.DS_Store
+*.swp

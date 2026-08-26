@@ -1,0 +1,48 @@
+name: security
+
+# Automated security scanning on every push/PR:
+#  - cppcheck: static analysis of the firmware (embedded C/C++). CodeQL's C/C++ analysis
+#    needs to trace a real compiler build, which the arduino-cli/xtensa toolchain doesn't
+#    expose cleanly, so cppcheck is the pragmatic tool here.
+#  - gitleaks: secret scanning across the working tree AND full git history.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: scanning only needs to read the repo.
+permissions:
+  contents: read
+
+jobs:
+  static-analysis:
+    runs-on: ubuntu-latest
+    name: cppcheck (firmware static analysis)
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - name: Install cppcheck
+        run: sudo apt-get update && sudo apt-get install -y cppcheck
+      - name: Run cppcheck
+        run: |
+          cppcheck --version
+          cppcheck --enable=warning,performance,portability --language=c++ --std=c++17 \
+                   --inline-suppr \
+                   --suppress=missingInclude --suppress=unusedFunction \
+                   --suppress=unmatchedSuppression --suppress=checkersReport \
+                   --error-exitcode=1 \
+                   projects/*/*.ino
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    name: gitleaks (secret scanning)
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          fetch-depth: 0            # full history so history is scanned too
+      - name: Run gitleaks (pinned)
+        run: |
+          GL_VER=8.18.4
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GL_VER}/gitleaks_${GL_VER}_linux_x64.tar.gz" -o /tmp/gl.tgz
+          tar xzf /tmp/gl.tgz -C /tmp gitleaks
+          /tmp/gitleaks version
+          /tmp/gitleaks detect --source . --redact -v

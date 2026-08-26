@@ -1,0 +1,85 @@
+name: build
+
+# Compiles every project against two arduino-esp32 core versions so a future core
+# update that breaks a sketch is caught early. Runs on GitHub's runners, which have
+# unrestricted network for the toolchain download. Also builds the optional hardened
+# (device self-defense) and blue-team alert variants so those code paths stay green.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: this workflow only reads the repo to compile it.
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ["2.0.17", "3.3.11"]   # min-supported 2.x and a current 3.x
+    name: core ${{ matrix.core }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+
+      - name: Install arduino-cli (pinned version, from GitHub release)
+        run: |
+          ACLI_VER=1.1.1
+          curl -fsSL "https://github.com/arduino/arduino-cli/releases/download/v${ACLI_VER}/arduino-cli_${ACLI_VER}_Linux_64bit.tar.gz" -o /tmp/acli.tgz
+          mkdir -p "$HOME/bin"
+          tar xzf /tmp/acli.tgz -C "$HOME/bin" arduino-cli
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Install ESP32 core ${{ matrix.core }}
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls \
+            https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@${{ matrix.core }}
+
+      - name: Compile all projects (default + hardened + alert + portscan)
+        run: |
+          # config.h is gitignored; sketches fall back to placeholder defaults so they
+          # compile without secrets. Every variant is compiled; failures are collected
+          # so one run reports the full status.
+          rc=0
+          FQBN=esp32:esp32:esp32
+          compile() {                     # compile "<label>" [extra args...] <sketch>
+            local label="$1"; shift
+            local bp="$RUNNER_TEMP/b/$(echo "$label" | tr -c 'A-Za-z0-9' '_')"
+            echo "::group::compile $label (core ${{ matrix.core }})"
+            if arduino-cli compile --fqbn "$FQBN" --build-path "$bp" "$@"; then
+              echo "PASS $label"
+            else
+              echo "::error::compile failed: $label (core ${{ matrix.core }})"; rc=1
+            fi
+            echo "::endgroup::"
+          }
+
+          # 1) default builds (tools behave normally)
+          for d in projects/*/; do compile "$(basename "$d") [default]" --warnings default "$d"; done
+
+          # 2) device self-defense on (watchdog + anti-tamper wipe)
+          for d in projects/*/; do
+            compile "$(basename "$d") [hardened]" \
+              --build-property "build.extra_flags=-DFIELD_HARDENING=1 -DTAMPER_GPIO=15" "$d"
+          done
+
+          # 3) blue-team alert paths
+          compile "rogue-ap-deauth-detector [alert]" \
+            --build-property "build.extra_flags=-DALERT_JSON=1" projects/rogue-ap-deauth-detector/
+          compile "honeypot-canary [alert+webhook]" \
+            --build-property 'build.extra_flags=-DALERT_JSON=1 -DALERT_WEBHOOK_URL="http://10.0.0.5:8080/ids"' \
+            projects/honeypot-canary/
+
+          # 4) recon-scanner in its non-default PORTSCAN mode
+          tmp="$RUNNER_TEMP/recon-portscan/recon-portscan"; mkdir -p "$tmp"
+          sed -E 's/(#define[[:space:]]+SCAN_MODE[[:space:]]+)MODE_PROBE/\1MODE_PORTSCAN/' \
+            projects/recon-scanner/recon-scanner.ino > "$tmp/recon-portscan.ino"
+          cp projects/recon-scanner/hardening.h "$tmp/"   # sketch #includes it
+          compile "recon-scanner [portscan]" "$tmp"
+
+          exit $rc
